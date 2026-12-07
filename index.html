@@ -21,7 +21,8 @@
       overscroll-behavior: none; touch-action: none;
       -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
       -webkit-text-size-adjust: 100%; }
-    #stage { position: fixed; left: 0; top: 0; right: 0; bottom: 0; background: #0b0f10; }
+    /* the stage follows the visible area of the page; the script below sets its size in px (iOS Safari reports 100% / innerHeight late after a turn) */
+    #stage { position: fixed; left: 0; top: 0; width: 100%; height: 100%; background: #0b0f10; overflow: hidden; }
     #unity-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; background: #0b0f10;
       touch-action: none; outline: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 
@@ -35,16 +36,6 @@
     #pct { margin-top: 12px; font-size: 17px; color: #9ca796; }
     #hint { margin-top: 18px; font-size: 13px; color: #7b8478; max-width: 80vw; line-height: 1.5; }
     #err { display: none; margin-top: 16px; max-width: 86vw; color: #ff8a80; font-size: 14px; line-height: 1.5; }
-
-    /* portrait: the game is landscape only */
-    #rotate { position: fixed; inset: 0; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center;
-      background: rgba(11, 15, 16, .97); text-align: center; touch-action: none; }
-    #rotate .phone { width: 54px; height: 92px; border: 4px solid #e0ebf2; border-radius: 12px; margin-bottom: 26px; animation: turn 2.2s ease-in-out infinite; }
-    #rotate .phone::after { content: ""; display: block; width: 18px; height: 4px; background: #e0ebf2; border-radius: 2px; margin: 6px auto 0; }
-    #rotate div.t { font-size: 26px; font-weight: 700; }
-    #rotate div.s { margin-top: 8px; font-size: 15px; color: #9ca796; }
-    @keyframes turn { 0%, 25% { transform: rotate(0deg); } 65%, 100% { transform: rotate(-90deg); } }
-    @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
   </style>
 </head>
 <body>
@@ -58,12 +49,6 @@
     <div id="err"></div>
   </div>
 
-  <div id="rotate">
-    <div class="phone"></div>
-    <div class="t">หมุนจอเป็นแนวนอน</div>
-    <div class="s">เกมนี้เล่นในแนวนอนเท่านั้น</div>
-  </div>
-
   <script>
     (function () {
       // ---- no scrolling, no pinch zoom, no double-tap zoom, no long-press menu (iOS Safari ignores user-scalable=no)
@@ -75,6 +60,33 @@
       document.addEventListener('selectstart', function (e) { e.preventDefault(); });
       var lastEnd = 0;
       document.addEventListener('touchend', function (e) { var n = Date.now(); if (n - lastEnd < 350) e.preventDefault(); lastEnd = n; }, opt);
+
+
+      // ---- the game plays upright and lying down: follow every size change (turning the phone, address bar, keyboard). iOS Safari fires
+      // orientationchange / resize before innerWidth / innerHeight / visualViewport have the new numbers, so measure again a few times.
+      var stage = document.getElementById('stage');
+      var sizing = false;
+      function measure() {
+        var vv = window.visualViewport;
+        var w = Math.round(vv ? vv.width : window.innerWidth), h = Math.round(vv ? vv.height : window.innerHeight);
+        if (!(w > 0 && h > 0)) return;
+        if (stage.style.width !== w + 'px' || stage.style.height !== h + 'px') {
+          stage.style.width = w + 'px'; stage.style.height = h + 'px';
+          // tell the engine (it re-reads the canvas size on a window resize)
+          sizing = true;
+          try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+          sizing = false;
+        }
+        window.scrollTo(0, 0);
+      }
+      function measureSoon() { measure(); [60, 180, 400, 800, 1500].forEach(function (ms) { setTimeout(measure, ms); }); }
+      window.addEventListener('resize', function () { if (!sizing) measureSoon(); });
+      window.addEventListener('orientationchange', measureSoon);
+      if (window.visualViewport) { visualViewport.addEventListener('resize', function () { if (!sizing) measure(); }); }
+      if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', measureSoon);
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') measureSoon(); });
+      window.addEventListener('pageshow', measureSoon);
+      measure();
 
       var ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       var standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches);
